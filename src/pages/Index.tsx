@@ -1,9 +1,14 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+
+import { fetchAuthToken, fetchInternalToken } from "@/services/authService";
+import { searchAirports, AirportResult } from "@/services/airportService";
+
 import { format, getDay, addDays, subDays, isSameDay } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
   Plane,
-  Hotel,
+
   ArrowRightLeft,
   CalendarIcon,
   Users,
@@ -23,12 +28,12 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 const tabs = [
   { id: "aereo", label: "Aéreo", icon: Plane },
-  { id: "hotel", label: "Hotel", icon: Hotel },
 ];
 
 interface Holiday {
@@ -38,14 +43,42 @@ interface Holiday {
 }
 
 const Index = () => {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("aereo");
+  const [authToken, setAuthToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchAuthToken("1260", "VIIloulUeQ7vbAHGpK3r6LnL11FlTORQ9ygVsYzd")
+      .then((data) => fetchInternalToken(data.access_token))
+      .then((data) => setAuthToken(data.token))
+      .catch((err) => console.error("Erro ao obter token:", err));
+  }, []);
   const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
+  const [originSuggestions, setOriginSuggestions] = useState<AirportResult[]>([]);
+  const [destinationSuggestions, setDestinationSuggestions] = useState<AirportResult[]>([]);
   const [departureDate, setDepartureDate] = useState<Date>();
   const [returnDate, setReturnDate] = useState<Date>();
   const [showHolidayModal, setShowHolidayModal] = useState(false);
   const [holidayInfo, setHolidayInfo] = useState<string[]>([]);
+  const [lockedFields, setLockedFields] = useState(false);
+  const [leisureStart, setLeisureStart] = useState<Date>();
+  const [leisureEnd, setLeisureEnd] = useState<Date>();
   const passengers = 1;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      searchAirports(origin).then(setOriginSuggestions);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [origin]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      searchAirports(destination).then(setDestinationSuggestions);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [destination]);
 
   const swapLocations = () => {
     setOrigin(destination);
@@ -98,6 +131,20 @@ const Index = () => {
       }
     }
 
+    if (lockedFields && leisureStart && leisureEnd) {
+      navigate("/flight-select", {
+        state: {
+          origin,
+          destination,
+          departureDate: departureDate.toISOString(),
+          returnDate: returnDate.toISOString(),
+          leisureStart: leisureStart.toISOString(),
+          leisureEnd: leisureEnd.toISOString(),
+        },
+      });
+      return;
+    }
+
     if (reasons.length > 0) {
       setHolidayInfo(reasons);
       setShowHolidayModal(true);
@@ -132,7 +179,7 @@ const Index = () => {
 
       {/* Search Card */}
       <div className="max-w-5xl mx-auto px-6 -mt-20">
-        <div className="bg-card rounded-2xl shadow-lg border border-border overflow-hidden">
+        <div className="bg-card rounded-2xl shadow-lg border border-border">
           {/* Tabs */}
           <div className="flex border-b border-border">
             {tabs.map((tab) => {
@@ -172,10 +219,26 @@ const Index = () => {
                     type="text"
                     placeholder="De onde você vai sair?"
                     value={origin}
+                    disabled={lockedFields}
                     onChange={(e) => setOrigin(e.target.value)}
-                    className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                    className={cn("w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none", lockedFields && "opacity-50 cursor-not-allowed")}
                   />
                 </div>
+                {originSuggestions.length > 0 && !lockedFields && (
+                  <ul className="absolute left-0 right-0 top-full mt-1 z-50 bg-popover border border-border rounded-xl shadow-lg overflow-hidden">
+                    {originSuggestions.map((airport) => (
+                      <li
+                        key={airport.id}
+                        className="flex items-center gap-3 px-4 py-3 text-sm cursor-pointer hover:bg-accent transition-colors"
+                        onMouseDown={() => { setOrigin(`${airport.city.name} (${airport.code})`); setOriginSuggestions([]); }}
+                      >
+                        <span className="font-semibold text-primary w-10 shrink-0">{airport.code}</span>
+                        <span className="text-foreground">{airport.name}</span>
+                        <span className="text-muted-foreground ml-auto">{airport.city.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
               <div className="flex items-center justify-center z-10 -mx-4 md:-mx-4">
@@ -197,10 +260,26 @@ const Index = () => {
                     type="text"
                     placeholder="Para onde você vai?"
                     value={destination}
+                    disabled={lockedFields}
                     onChange={(e) => setDestination(e.target.value)}
-                    className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                    className={cn("w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none", lockedFields && "opacity-50 cursor-not-allowed")}
                   />
                 </div>
+                {destinationSuggestions.length > 0 && !lockedFields && (
+                  <ul className="absolute left-0 right-0 top-full mt-1 z-50 bg-popover border border-border rounded-xl shadow-lg overflow-hidden">
+                    {destinationSuggestions.map((airport) => (
+                      <li
+                        key={airport.id}
+                        className="flex items-center gap-3 px-4 py-3 text-sm cursor-pointer hover:bg-accent transition-colors"
+                        onMouseDown={() => { setDestination(`${airport.city.name} (${airport.code})`); setDestinationSuggestions([]); }}
+                      >
+                        <span className="font-semibold text-primary w-10 shrink-0">{airport.code}</span>
+                        <span className="text-foreground">{airport.name}</span>
+                        <span className="text-muted-foreground ml-auto">{airport.city.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
 
@@ -230,6 +309,8 @@ const Index = () => {
                     disabled={(date) => date < new Date()}
                     initialFocus
                     className="p-3 pointer-events-auto"
+                    modifiers={leisureStart && leisureEnd ? { leisure: { from: leisureStart, to: leisureEnd } } : {}}
+                    modifiersStyles={{ leisure: { backgroundColor: "hsl(var(--primary) / 0.2)", borderRadius: "0" } }}
                   />
                 </PopoverContent>
               </Popover>
@@ -258,6 +339,8 @@ const Index = () => {
                     disabled={(date) => date < (departureDate || new Date())}
                     initialFocus
                     className="p-3 pointer-events-auto"
+                    modifiers={leisureStart && leisureEnd ? { leisure: { from: leisureStart, to: leisureEnd } } : {}}
+                    modifiersStyles={{ leisure: { backgroundColor: "hsl(var(--primary) / 0.2)", borderRadius: "0" } }}
                   />
                 </PopoverContent>
               </Popover>
@@ -275,6 +358,90 @@ const Index = () => {
               </div>
             </div>
 
+            {/* Leisure Period */}
+            {lockedFields && (
+              <div className="grid gap-4 mb-6 grid-cols-1 md:grid-cols-2">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button className="border border-primary/50 bg-primary/5 rounded-xl p-4 text-left hover:border-primary transition-colors w-full">
+                      <label className="text-xs text-primary font-medium block mb-1">
+                        Início do lazer
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <CalendarIcon size={18} className="text-primary shrink-0" />
+                        <span className={cn("text-sm", leisureStart ? "text-foreground" : "text-muted-foreground")}>
+                          {leisureStart
+                            ? format(leisureStart, "dd 'de' MMM, yyyy", { locale: ptBR })
+                            : "Selecione a data"}
+                        </span>
+                      </div>
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={leisureStart}
+                      onSelect={setLeisureStart}
+                      disabled={(date) => date < new Date()}
+                      initialFocus
+                      className="p-3 pointer-events-auto"
+                      modifiers={departureDate && returnDate ? { trip: { from: departureDate, to: returnDate } } : {}}
+                      modifiersStyles={{ trip: { backgroundColor: "#1e3a5f", color: "white", borderRadius: "0" } }}
+                    />
+                  </PopoverContent>
+                </Popover>
+
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button className="border border-primary/50 bg-primary/5 rounded-xl p-4 text-left hover:border-primary transition-colors w-full">
+                      <label className="text-xs text-primary font-medium block mb-1">
+                        Fim do lazer
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <CalendarIcon size={18} className="text-primary shrink-0" />
+                        <span className={cn("text-sm", leisureEnd ? "text-foreground" : "text-muted-foreground")}>
+                          {leisureEnd
+                            ? format(leisureEnd, "dd 'de' MMM, yyyy", { locale: ptBR })
+                            : "Selecione a data"}
+                        </span>
+                      </div>
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={leisureEnd}
+                      onSelect={setLeisureEnd}
+                      disabled={(date) => date < (leisureStart || new Date())}
+                      initialFocus
+                      className="p-3 pointer-events-auto"
+                      modifiers={departureDate && returnDate ? { trip: { from: departureDate, to: returnDate } } : {}}
+                      modifiersStyles={{ trip: { backgroundColor: "#1e3a5f", color: "white", borderRadius: "0" } }}
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
+            )}
+
+            {/* Trip Summary */}
+            {lockedFields && departureDate && leisureEnd && (
+              <div className="flex items-center gap-4 mb-6 p-4 bg-primary/5 border border-primary/20 rounded-xl">
+                <CalendarIcon size={18} className="text-primary shrink-0" />
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="font-semibold text-foreground">
+                    {format(departureDate, "dd 'de' MMM", { locale: ptBR })}
+                  </span>
+                  <span className="text-muted-foreground">→</span>
+                  <span className="font-semibold text-foreground">
+                    {format(leisureEnd, "dd 'de' MMM", { locale: ptBR })}
+                  </span>
+                  <span className="text-muted-foreground ml-1">
+                    (viagem completa com lazer)
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Search Button */}
             <Button
               className="w-full h-12 text-base font-semibold rounded-xl gap-2"
@@ -291,13 +458,21 @@ const Index = () => {
       <Dialog open={showHolidayModal} onOpenChange={setShowHolidayModal}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="text-xl">🎉 Feriado</DialogTitle>
+            <DialogTitle className="text-xl">🎉 Turismo</DialogTitle>
             <DialogDescription className="pt-2 space-y-1">
-              {holidayInfo.map((info, i) => (
-                <p key={i}>• {info}</p>
-              ))}
+              <p className="pt-3 font-medium text-foreground">
+                Os dias dessa viagem são próximos à finais de semana ou feriados. Gostaria de estender os dias de viagem para turismo?
+              </p>
             </DialogDescription>
           </DialogHeader>
+          <DialogFooter className="flex gap-2 pt-2">
+            <Button variant="outline" className="flex-1" onClick={() => setShowHolidayModal(false)}>
+              Não tenho interesse
+            </Button>
+            <Button className="flex-1" onClick={() => { setShowHolidayModal(false); setLockedFields(true); }}>
+              Sim, gostaria
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
